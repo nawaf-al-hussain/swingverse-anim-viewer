@@ -1,0 +1,162 @@
+# The animation catalog pipeline: builds the game's capture build on CI,
+# records every animation, variation and historical era for every catalog
+# character, tags each clip with the engine commit it came from, then
+# assembles data/catalog.json and builds the site — all resume-safe (a clip
+# whose engine stamp matches the current tree is never re-recorded, so a
+# re-run after a timeout continues where it stopped).
+#
+#   Run it from the Actions tab (workflow_dispatch). game_ref defaults to
+#   main; if the game ref does not carry the ?shape pin yet, the checkout
+#   step applies kit/shape-pin.patch automatically, so the pipeline is
+#   self-sufficient on any ref. The full first run is roughly an hour of
+#   wall time (eight characters and fifteen eras in parallel matrices);
+#   every later run with the same game ref skips every already-captured clip.
+name: catalog
+on:
+  workflow_dispatch:
+    inputs:
+      game_ref:
+        description: 'earthtojake ref to capture from (main, or a task branch)'
+        default: 'main'
+permissions:
+  contents: write
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+jobs:
+  current:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        char: ['spider','gwen','ghost','nia','tam','iron','miles','miles-fn']
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: true}
+      - name: Clone the game at the ref (pin it if the ref lacks ?shape)
+        run: |
+          git clone --depth 1 --branch '${{ inputs.game_ref || 'main' }}' --no-tags \
+            https://github.com/nawaf-al-hussain/earthtojake.git earthtojake
+          cd earthtojake
+          if ! grep -q "pinnedShape" src/player/acrobat.js; then
+            echo "the ref lacks the ?shape pin — applying kit/shape-pin.patch"
+            git apply --check ../kit/shape-pin.patch
+            git apply ../kit/shape-pin.patch
+          fi
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Build inputs (deps, packs, sound, capture build)
+        run: |
+          cd earthtojake
+          npm ci --no-audit --no-fund
+          node "$GITHUB_WORKSPACE/kit/recover-packs.mjs" .
+          node scripts/recover-scene.mjs --force
+          ffmpeg -version | head -1
+          npm run sound
+          npx vite build --mode capture
+          npx playwright-core install chromium-headless-shell
+      - name: Start headless chromium (CDP 9222)
+        run: |
+          CHROME="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f | head -1)"
+          echo "chrome: $CHROME"
+          "$CHROME" --headless --remote-debugging-port=9222 --use-angle=swiftshader \
+            --disable-dev-shm-usage --enable-unsafe-swiftshader --enable-webgl \
+            --no-sandbox --disable-gpu-sandbox about:blank &
+          sleep 4
+      - name: Capture every current clip for ${{ matrix.char }}
+        run: node kit/anim-capture.mjs --chars '${{ matrix.char }}'
+        env:
+          GAME_DIR: ${{ github.workspace }}/earthtojake
+          SITE_DIR: ${{ github.workspace }}
+      - name: Commit the clips
+        run: |
+          git config user.name "nawaf-al-hussain"
+          git config user.email "nawaf-al-hussain@users.noreply.github.com"
+          git add "data/${{ matrix.char }}"
+          git commit -m "catalog — the current clips for ${{ matrix.char }} @ ${{ inputs.game_ref || 'main' }}" || echo "nothing new"
+          git pull --rebase origin ${{ github.ref_name }} || true
+          git push
+  eras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        era: ['precarriage','prevault','preik','prereaim','preledge','prebow',
+              'pre3ptchest','precatch2','precatch1','prezip','prewhip',
+              'pregunwave','prebind','prewallrun','unionwall']
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: true}
+      - name: Clone the game with history (the era commits are needed)
+        run: |
+          git clone --branch '${{ inputs.game_ref || 'main' }}' --no-tags \
+            https://github.com/nawaf-al-hussain/earthtojake.git earthtojake
+          cd earthtojake
+          if ! git cat-file -e 3cee498 2>/dev/null; then
+            echo "::warning::the era commits are not on this ref's history — the era captures will fail"
+          fi
+          if ! grep -q "pinnedShape" src/player/acrobat.js; then
+            git apply ../kit/shape-pin.patch
+          fi
+      - name: Build inputs
+        run: |
+          cd earthtojake
+          npm ci --no-audit --no-fund
+          node "$GITHUB_WORKSPACE/kit/recover-packs.mjs" .
+          node scripts/recover-scene.mjs --force
+          npm run sound
+          npx vite build --mode capture
+          npx playwright-core install chromium-headless-shell
+      - name: Capture the era
+        run: node kit/anim-eras.mjs --eras '${{ matrix.era }}'
+        env:
+          GAME_DIR: ${{ github.workspace }}/earthtojake
+          SITE_DIR: ${{ github.workspace }}
+          ERAS_ROOT: ${{ runner.temp }}/eras
+      - name: Commit the era clips
+        run: |
+          git config user.name "nawaf-al-hussain"
+          git config user.email "nawaf-al-hussain@users.noreply.github.com"
+          git add data/
+          git commit -m "catalog — the ${{ matrix.era }} era clips @ ${{ inputs.game_ref || 'main' }}" || echo "nothing new"
+          git pull --rebase origin ${{ github.ref_name }} || true
+          git push
+  site:
+    needs: [current, eras]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: true}
+      - name: Clone the game with history (the tag math walks it)
+        run: |
+          git clone --branch '${{ inputs.game_ref || 'main' }}' --no-tags \
+            https://github.com/nawaf-al-hussain/earthtojake.git earthtojake
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Build inputs (the site build reads the packs)
+        run: |
+          cd earthtojake
+          npm ci --no-audit --no-fund
+          node "$GITHUB_WORKSPACE/kit/recover-packs.mjs" .
+          node scripts/recover-scene.mjs --force
+      - name: Catalog + site
+        run: |
+          node kit/anim-catalog.mjs --game earthtojake
+          node kit/anim-esbuild.mjs
+        env:
+          GAME_DIR: ${{ github.workspace }}/earthtojake
+          SITE_DIR: ${{ github.workspace }}
+      - name: Deploy the build to the site root
+        run: |
+          rm -rf assets
+          cp -r dist/assets assets
+          cp dist/index.html index.html
+          git config user.name "nawaf-al-hussain"
+          git config user.email "nawaf-al-hussain@users.noreply.github.com"
+          git add -A assets index.html data/catalog.json
+          git commit -m "catalog — the site build @ ${{ inputs.game_ref || 'main' }}" || echo "nothing new"
+          git pull --rebase origin ${{ github.ref_name }} || true
+          git push
