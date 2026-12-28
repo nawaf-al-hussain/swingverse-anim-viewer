@@ -1,0 +1,55 @@
+From 03c4c0631b1bdba44c0c328db611e0dd54a03959 Mon Sep 17 00:00:00 2001
+From: nawaf-al-hussain <nawaf-al-hussain@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 07:33:06 +0000
+Subject: [PATCH] =?UTF-8?q?anim=20=E2=80=94=20the=20release=20figure=20tak?=
+ =?UTF-8?q?es=20a=20pin:=20=3Fshape=3DN=20(capture=20and=20test=20builds)?=
+ =?UTF-8?q?=20pins=20the=20crest=20shape=20the=20hang=20draws,=200..10=20b?=
+ =?UTF-8?q?eside=20the=20=3Ftake=20families=20and=20the=20=3Ftrick=20flour?=
+ =?UTF-8?q?ishes,=20so=20the=20viewer's=20full-variation=20catalog=20can?=
+ =?UTF-8?q?=20record=20every=20shape=20on=20demand;=20production=20never?=
+ =?UTF-8?q?=20reads=20the=20URL?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/player/acrobat.js | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/player/acrobat.js b/src/player/acrobat.js
+index 311b1a1..ccec080 100755
+--- a/src/player/acrobat.js
++++ b/src/player/acrobat.js
+@@ -15,6 +15,21 @@ import { V, X, Y, Z, PI, TAU, sin, cos, min, max, smooth, sat, mix } from './ate
+ const rehearsedTrick = (typeof __CAPTURE__!=='undefined' && __CAPTURE__)
+   ? new URLSearchParams(globalThis.location?.search ?? '').get('trick') : null
+ 
++// The crest-shape analogue of performance.js's ?take pin: in the capture and
++// test builds, ?shape=N pins the release figure the hang draws (0..10 — the
++// arch, the hurdle, the float, the star, the reach, the coil, the pike, the
++// needle, the hammock, the scroll and the drop), so every shape can be
++// recorded and looked at on demand. Production never reads the URL.
++const pinnedShape = ((typeof __CAPTURE__!=='undefined' && __CAPTURE__) ||
++  (typeof __TEST__!=='undefined' && __TEST__))
++  ? (() => {
++      const raw = new URLSearchParams(globalThis.location?.search ?? '').get('shape')
++      if (raw == null || raw === '') return null
++      const n = Number(raw)
++      return Number.isInteger(n) && n>=0 && n<hangShapes ? n : null
++    })()
++  : null
++
+ // Pose angles in degrees. Side +1 is the left arm or leg.
+ const D = PI / 180
+ const Q = () => new T.Quaternion()
+@@ -1814,6 +1829,7 @@ export function acrobat({rig,root,uniforms}) {
+         // A different shape at the top of every arc. A high or fast release
+         // earns a turn as well, never the same one twice running.
+         figure=(figure+1+Math.floor(beat.variation*(hangShapes-1)*.999))%hangShapes
++        if(pinnedShape!=null) figure=pinnedShape
+         const lift=max(rise,beat.vy), room=action.clearance
+         const clear=!action.dive && (action.touchdown??Infinity)>.43
+         // A whole somersault comes at most once every few seconds.
+-- 
+2.47.3
+

@@ -10,8 +10,8 @@ import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
 
 const HERE=dirname(fileURLToPath(import.meta.url))
-const SITE=join(HERE,'..','anim-viewer-site')
-const GAME=join(HERE,'..','earthtojake')
+const SITE=process.env.SITE_DIR||join(HERE,'..','anim-viewer-site')
+const GAME=process.env.GAME_DIR||join(HERE,'..','earthtojake')
 const DIST=join(SITE,'dist')
 const hash=b=>createHash('sha256').update(b).digest('hex')
 
@@ -28,6 +28,9 @@ const people=Object.fromEntries((existsSync(join(GAME,'out','people'))?
   readdirSync(join(GAME,'out','people')):[]).filter(f=>f.endsWith('.bin')).sort()
   .map(f=>[f.slice(0,-4),split(peopleBin(f.slice(0,-4)))]))
 
+mkdirSync(join(DIST,'assets'),{recursive:true})
+mkdirSync(join(DIST,'scene'),{recursive:true})
+mkdirSync(join(DIST,'data'),{recursive:true})
 // The chunk files themselves: every pack referenced by the defines must be
 // served from dist/scene/. (They used to arrive as a side effect of the
 // last capture build — which broke the moment out/people changed under it.)
@@ -36,15 +39,12 @@ const writeChunks=(pack,prs)=>{for(const p of prs)
     pack.subarray(p.offset,p.offset+p.length))}
 writeChunks(readFileSync(join(GAME,'out','pack.bin')),parts)
 for(const [id,prs] of Object.entries(people))writeChunks(peopleBin(id),prs)
-
-mkdirSync(join(DIST,'assets'),{recursive:true})
-mkdirSync(join(DIST,'scene'),{recursive:true})
-mkdirSync(join(DIST,'data'),{recursive:true})
 // Cache-busting stamp: hashed from the viewer source BEFORE bundling (the
 // bundle itself contains the stamp, so hashing the bundle would be circular).
-const stamp=hash(readFileSync(join(SITE,'src','app.js'))).slice(0,10)
+const SRC=join(HERE,'src') // the kit's own src/ is the canonical viewer source
+const stamp=hash(readFileSync(join(SRC,'app.js'))).slice(0,10)
 execFileSync(join(GAME,'node_modules','esbuild','bin','esbuild'),
-  [join(SITE,'src','app.js'),'--bundle','--format=esm',
+  [join(SRC,'app.js'),'--bundle','--format=esm',
   '--outfile='+join(DIST,'assets','app.js'),
   '--define:__SCENE_PARTS__='+JSON.stringify(parts),
   '--define:__PEOPLE__='+JSON.stringify(people),
@@ -57,8 +57,10 @@ execFileSync(join(GAME,'node_modules','esbuild','bin','esbuild'),
 // and the user's browser happily serve the stale pair (old code + new data
 // = the crash users saw). Stamp every reference with the build stamp so
 // each publish gets fresh URLs everywhere.
-cpSync(join(SITE,'src','style.css'),join(DIST,'assets','style.css'))
-let html=readFileSync(join(SITE,'index.html'),'utf8')
+cpSync(join(SRC,'style.css'),join(DIST,'assets','style.css'))
+// The source template lives beside the kit (the repo root's index.html is
+// the BUILT page the Pages site serves — never read it as the template).
+let html=readFileSync(join(HERE,'index.html'),'utf8')
 html=html.replace('/src/style.css','./assets/style.css?v='+stamp)
   .replace('/src/app.js','./assets/app.js?v='+stamp)
 writeFileSync(join(DIST,'index.html'),html)

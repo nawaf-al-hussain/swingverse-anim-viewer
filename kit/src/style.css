@@ -80,3 +80,23 @@ footer#bar button{
   footer#bar{gap:8px}
   #time{display:none}
 }
+/* Variation rows: the era captures sit indented under their animation. */
+aside#side button.sub{padding-left:28px; font-size:.92em; color:var(--dim)}
+aside#side button.sub:hover{color:var(--ink)}
+aside#side button.dead{opacity:.42}
+aside#side button small.pin{
+  float:none; margin-left:6px; font-size:.66rem; letter-spacing:.02em;
+  border:1px solid var(--edge); border-radius:4px; padding:0 4px;
+}
+.chip{
+  display:inline-block; margin-left:6px; font-size:.62rem; font-weight:700;
+  letter-spacing:.06em; border-radius:4px; padding:1px 4px; vertical-align:1px;
+}
+.chip.live{color:#0b2015; background:var(--ok)}
+.chip.landed{color:#241a04; background:#f5c04e}
+.chip.historical{color:var(--dim); background:var(--edge)}
+.chip.retired{color:#0a1620; background:#7fb7d8}
+#legend{margin:4px 12px 8px; color:var(--dim); font-size:.72rem; line-height:1.5}
+#legend .prod{color:var(--ink)}
+#legend b{color:var(--hot)}
+#legend .key{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
