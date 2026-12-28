@@ -46,6 +46,11 @@ jobs:
           fi
       - uses: actions/setup-node@v4
         with: {node-version: 24}
+      - name: Install ffmpeg (the ubuntu runner images no longer ship it)
+        run: |
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
       - name: Build inputs (deps, packs, sound, capture build)
         run: |
           cd earthtojake
@@ -100,6 +105,11 @@ jobs:
           if ! grep -q "pinnedShape" src/player/acrobat.js; then
             git apply ../kit/shape-pin.patch
           fi
+      - name: Install ffmpeg (the ubuntu runner images no longer ship it)
+        run: |
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
       - name: Build inputs
         run: |
           cd earthtojake
